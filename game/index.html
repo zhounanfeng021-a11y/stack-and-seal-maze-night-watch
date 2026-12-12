@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>叠符守夜·迷宫夜巡 Stack & Seal: Maze Night Watch</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#0E0B16;color:#F3E9D2;font-family:"Noto Serif SC","Songti SC",serif;overflow:hidden}
+  #wrap{display:flex;flex-direction:column;height:100%;max-width:900px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;padding:8px 12px;background:linear-gradient(180deg,#1B1A2E,#141222);border-bottom:2px solid #C8322B}
+  header h1{font-size:19px;letter-spacing:3px;color:#F2A03D;text-shadow:0 0 12px rgba(242,160,61,.55);white-space:nowrap}
+  header .sub{font-size:11px;color:#9b93b8;letter-spacing:1px}
+  #hud{display:flex;gap:14px;margin-left:auto;font-size:14px;white-space:nowrap}
+  #hud b{color:#7FE3A1;font-variant-numeric:tabular-nums}
+  #hud .tal b{color:#ff6b5e}
+  button{background:#241f3d;color:#F3E9D2;border:1px solid #4a4270;border-radius:6px;padding:5px 10px;font-family:inherit;cursor:pointer;font-size:13px}
+  button:hover{border-color:#F2A03D;color:#F2A03D}
+  #stage{position:relative;flex:1;min-height:0}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #minimapBox{position:absolute;top:10px;right:10px;background:rgba(14,11,22,.82);border:1px solid #4a4270;border-radius:8px;padding:5px;text-align:center}
+  #minimapBox .cap{font-size:10px;color:#9b93b8;letter-spacing:2px;margin-bottom:3px}
+  #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 42%,rgba(27,26,46,.88),rgba(14,11,22,.97) 75%);text-align:center;padding:20px;z-index:5}
+  #overlay .moon{font-size:54px;filter:drop-shadow(0 0 22px rgba(200,50,43,.8))}
+  #overlay h2{font-size:34px;letter-spacing:8px;color:#F2A03D;text-shadow:0 0 18px rgba(242,160,61,.6)}
+  #overlay p{font-size:15px;line-height:1.9;color:#d8cdb2;max-width:520px}
+  #overlay .big{background:#C8322B;border-color:#ff6b5e;color:#fff;font-size:18px;padding:10px 34px;letter-spacing:4px;border-radius:8px;box-shadow:0 0 20px rgba(200,50,43,.5)}
+  #overlay .big:hover{background:#e03a32;color:#fff}
+  #toast{position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(14,11,22,.88);border:1px solid #F2A03D;color:#F2A03D;padding:7px 18px;border-radius:20px;font-size:15px;letter-spacing:2px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:6;white-space:nowrap}
+  #dpad{display:none;justify-content:center;gap:8px;padding:8px;background:#141222}
+  #dpad button{width:58px;height:48px;font-size:20px}
+  @media (pointer:coarse){#dpad{display:flex} header .sub{display:none}}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1 id="title">🏮 叠符守夜 · 迷宫夜巡</h1>
+    <span class="sub" id="subtitle">灯照到的地方是人间</span>
+    <div id="hud">
+      <span class="tal">🧧 <b id="hTal">0/3</b></span>
+      <span>⏱ <b id="hTime">0:00</b></span>
+      <span>👣 <b id="hSteps">0</b></span>
+      <span>🌙 <b id="hNight">1</b></span>
+      <span>❤️ <b id="hLife">3</b></span>
+    </div>
+    <button id="langBtn">EN</button>
+    <button id="soundBtn">🔊</button>
+  </header>
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="minimapBox"><div class="cap" id="mapCap">舆 图 · 已探</div><canvas id="minimap" width="132" height="132"></canvas></div>
+    <div id="toast"></div>
+    <div id="overlay"></div>
+  </div>
+  <div id="dpad">
+    <button data-dir="left">◀</button><button data-dir="up">▲</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+  </div>
+</div>
+<script>
+"use strict";
+// ===== Stack & Seal: Maze Night Watch — original maze game by 夜符 =====
+const I18N = {
+  zh:{title:"🏮 叠符守夜 · 迷宫夜巡",sub:"灯照到的地方是人间",map:"舆 图 · 已探",
+    intro:"三更已过，村口牌坊被鬼打墙困住。<br>提灯夜巡，收集 <b style='color:#ff6b5e'>镇魂符</b> 解开牌坊封印，<br>在游魂追上你之前走出迷宫。",
+    how:"⌨️ WASD / 方向键移动 · 📱 滑动或方向键<br>🧧 集齐符箓开门 · 👻 被游魂碰到扣一命<br>🗺️ 右上角舆图随探索点亮",
+    start:"提 灯 出 发",again:"再 巡 一 夜",next:"进 入 下 一 夜",
+    need:n=>`牌坊封印未解，还差 ${n} 张镇魂符！`,
+    got:(a,b)=>`镇魂符 ${a}/${b}`,open:"封印已解，牌坊开了！快走！",
+    caught:"游魂扑灭了你的灯！",win:n=>`第 ${n} 夜，平安归来 🏮`,
+    lose:"灯灭了……夜还很长。",
+    stats:(t,s,sc)=>`用时 ${t} · 步数 ${s} · 得分 ${sc}`,
+    total:sc=>`总得分 ${sc}`,night:n=>`第 ${n} 夜`,ghostWarn:"⚠️ 游魂逼近！"},
+  en:{title:"🏮 Stack & Seal: Maze Night Watch",sub:"Where the lantern shines is the human world",map:"MAP · EXPLORED",
+    intro:"Past midnight, a ghost wall traps the village gate.<br>Patrol with your lantern, gather <b style='color:#ff6b5e'>Seal Talismans</b><br>to break the gate's seal — before the Wraith catches you.",
+    how:"⌨️ WASD / Arrow keys · 📱 Swipe or D-pad<br>🧧 Collect talismans to open the gate · 👻 Wraith touch = -1 life<br>🗺️ The map (top-right) fills as you explore",
+    start:"LIGHT THE LANTERN",again:"PATROL AGAIN",next:"NEXT NIGHT",
+    need:n=>`The seal holds — ${n} more talisman(s)!`,
+    got:(a,b)=>`Talismans ${a}/${b}`,open:"Seal broken! The gate is open — run!",
+    caught:"The Wraith snuffed your lantern!",win:n=>`Night ${n} survived 🏮`,
+    lose:"The lantern died… the night is long.",
+    stats:(t,s,sc)=>`Time ${t} · Steps ${s} · Score ${sc}`,
+    total:sc=>`Total score ${sc}`,night:n=>`Night ${n}`,ghostWarn:"⚠️ Wraith near!"}
+};
+let lang="zh"; const T=()=>I18N[lang];
+
+// ===== audio (synth, sparse) =====
+let AC=null, soundOn=true;
+function beep(f,d,type="sine",g=.12,slide=0){ if(!soundOn)return;
+  try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    const o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.value=f;
+    if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide),AC.currentTime+d);
+    gn.gain.setValueAtTime(g,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);
+    o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d);}catch(e){} }
+const sStep=()=>beep(180+Math.random()*40,.05,"triangle",.03);
+const sTal =()=>{beep(880,.18,"sine",.12);setTimeout(()=>beep(1318,.25,"sine",.1),90)};
+const sOpen=()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.3,"sine",.12),i*110))};
+const sHit =()=>beep(320,.5,"sawtooth",.14,-240);
+const sWin =()=>{[392,523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.35,"triangle",.13),i*130))};
+
+// ===== maze generation (recursive backtracker + braid loops) =====
+function genMaze(cols,rows){
+  const cells=[]; for(let y=0;y<rows;y++){cells.push([]);for(let x=0;x<cols;x++)
+    cells[y].push({x,y,w:[1,1,1,1],vis:false});} // N E S W
+  const stack=[cells[0][0]]; cells[0][0].vis=true;
+  const D=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
+  while(stack.length){ const c=stack[stack.length-1];
+    const opts=D.filter(([dx,dy])=>{const nx=c.x+dx,ny=c.y+dy;
+      return nx>=0&&ny>=0&&nx<cols&&ny<rows&&!cells[ny][nx].vis;});
+    if(!opts.length){stack.pop();continue;}
+    const [dx,dy,w,ow]=opts[Math.random()*opts.length|0];
+    const n=cells[c.y+dy][c.x+dx]; c.w[w]=0; n.w[ow]=0; n.vis=true; stack.push(n); }
+  // braid: knock out ~8% walls to create escape loops (fair chase)
+  for(let i=0;i<cols*rows*.08;i++){ const x=Math.random()*cols|0,y=Math.random()*rows|0;
+    const [dx,dy,w,ow]=D[Math.random()*4|0],nx=x+dx,ny=y+dy;
+    if(nx>=0&&ny>=0&&nx<cols&&ny<rows){cells[y][x].w[w]=0;cells[ny][nx].w[ow]=0;} }
+  return cells;
+}
+function bfsDist(cells,sx,sy){ const rows=cells.length,cols=cells[0].length;
+  const dist=Array.from({length:rows},()=>Array(cols).fill(-1)); dist[sy][sx]=0;
+  const q=[[sx,sy]]; const D=[[0,-1,0],[1,0,1],[0,1,2],[-1,0,3]];
+  while(q.length){const [x,y]=q.shift();
+    for(const [dx,dy,w] of D){ if(cells[y][x].w[w])continue;
+      const nx=x+dx,ny=y+dy; if(dist[ny][nx]<0){dist[ny][nx]=dist[y][x]+1;q.push([nx,ny]);} } }
+  return dist; }
+
+// ===== game state =====
+const cv=document.getElementById("game"),ctx=cv.getContext("2d");
+const mm=document.getElementById("minimap"),mmx=mm.getContext("2d");
+let S=null;
+function newNight(night,keepScore){
+  const size=Math.min(13+night*2,27);           // 15,17,19... cells
+  const cols=size,rows=size;
+  const cells=genMaze(cols,rows);
+  const dist=bfsDist(cells,0,rows-1);
+  // exit = farthest cell from start (bottom-left)
+  let exit={x:cols-1,y:0},best=-1;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(dist[y][x]>best){best=dist[y][x];exit={x,y};}
+  // talismans at far, spread-out cells
+  const need=Math.min(3+((night-1)/2|0),6);
+  const cand=[]; for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)
+    if(dist[y][x]>best*.45&&!(x===exit.x&&y===exit.y))cand.push({x,y,d:dist[y][x]});
+  cand.sort(()=>Math.random()-.5);
+  const tals=[]; for(const c of cand){ if(tals.length>=need)break;
+    if(tals.every(t=>Math.abs(t.x-c.x)+Math.abs(t.y-c.y)>size/3))tals.push({...c,taken:false}); }
+  while(tals.length<need&&cand.length)tals.push({...cand.pop(),taken:false});
+  S={night,cols,rows,cells,exit,tals,need,got:0,
+     px:0,py:rows-1,rx:0,ry:rows-1,face:1,   // player cell + render pos
+     gx:exit.x,gy:exit.y,grx:exit.x,gry:exit.y,ghostT:0,
+     ghostEvery:Math.max(520-night*45,240),   // ms per ghost step, faster each night
+     steps:0,time:0,life:3,score:keepScore||0,playing:true,invuln:0,warned:false,
+     explored:new Set(),flicker:0};
+  markExplored(); updateHUD(); hideOverlay(); toast(T().night(night));
+}
+function markExplored(){ if(!S)return;
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+    const x=S.px+dx,y=S.py+dy;
+    if(x>=0&&y>=0&&x<S.cols&&y<S.rows&&Math.abs(dx)+Math.abs(dy)<=3)S.explored.add(x+","+y);} }
+function fmtTime(ms){const s=ms/1000|0;return (s/60|0)+":"+String(s%60).padStart(2,"0");}
+function updateHUD(){ if(!S)return;
+  hTal.textContent=S.got+"/"+S.need; hTime.textContent=fmtTime(S.time);
+  hSteps.textContent=S.steps; hNight.textContent=S.night; hLife.textContent=S.life; }
+const hTal=document.getElementById("hTal"),hTime=document.getElementById("hTime"),
+      hSteps=document.getElementById("hSteps"),hNight=document.getElementById("hNight"),
+      hLife=document.getElementById("hLife");
+let toastTimer=null;
+function toast(msg){const el=document.getElementById("toast");el.textContent=msg;el.style.opacity=1;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.opacity=0,2200);}
+
+// ===== movement =====
+const DIR={up:[0,-1,0],right:[1,0,1],down:[0,1,2],left:[-1,0,3]};
+function tryMove(dir){ if(!S||!S.playing)return;
+  const [dx,dy,w]=DIR[dir]; if(S.cells[S.py][S.px].w[w]){beep(90,.07,"square",.05);return;}
+  S.px+=dx;S.py+=dy;S.steps++;if(dx)S.face=dx;sStep();markExplored();
+  for(const t of S.tals)if(!t.taken&&t.x===S.px&&t.y===S.py){t.taken=true;S.got++;S.score+=100;sTal();
+    toast(S.got>=S.need?T().open:T().got(S.got,S.need)); if(S.got>=S.need)sOpen();}
+  if(S.px===S.exit.x&&S.py===S.exit.y){
+    if(S.got>=S.need)return winNight();
+    toast(T().need(S.need-S.got)); }
+  updateHUD(); }
+function ghostStep(){ // BFS chase toward player
+  const dist=bfsDist(S.cells,S.px,S.py);
+  let cur=dist[S.gy][S.gx],best=null;
+  for(const k in DIR){const[dx,dy,w]=DIR[k]; if(S.cells[S.gy][S.gx].w[w])continue;
+    const nx=S.gx+dx,ny=S.gy+dy; if(dist[ny][nx]>=0&&dist[ny][nx]<cur){cur=dist[ny][nx];best=[nx,ny];}}
+  if(best){S.gx=best[0];S.gy=best[1];}
+  const d=Math.abs(S.gx-S.px)+Math.abs(S.gy-S.py);
+  if(d<=3&&!S.warned){S.warned=true;toast(T().ghostWarn);beep(1400,.4,"sine",.06,-900);}
+  if(d>5)S.warned=false;
+  if(S.gx===S.px&&S.gy===S.py&&S.time>S.invuln)caught();
+}
+function caught(){ S.life--;sHit();updateHUD();
+  if(S.life<=0){S.playing=false;return showOverlay("🌑",T().lose,
+    T().stats(fmtTime(S.time),S.steps,S.score)+"<br>"+T().total(S.score),T().again,()=>newNight(1,0));}
+  toast(T().caught); S.invuln=S.time+2500;
+  S.px=0;S.py=S.rows-1;S.rx=S.px;S.ry=S.py;markExplored(); }
+function winNight(){ S.playing=false;sWin();
+  const bonus=Math.max(0,600-(S.time/1000|0)*3)+S.life*50; S.score+=bonus;
+  showOverlay("🏮",T().win(S.night),
+    T().stats(fmtTime(S.time),S.steps,bonus)+"<br>"+T().total(S.score),
+    T().next,()=>newNight(S.night+1,S.score)); }
+
+// ===== overlay =====
+const ov=document.getElementById("overlay");
+function showOverlay(icon,title,body,btn,fn){
+  ov.style.display="flex";
+  ov.innerHTML=`<div class="moon">${icon}</div><h2>${title}</h2><p>${body}</p>
+    <button class="big" id="ovBtn">${btn}</button>`;
+  document.getElementById("ovBtn").onclick=fn; }
+function hideOverlay(){ov.style.display="none";}
+function showTitle(){ showOverlay("🌕",lang==="zh"?"叠符守夜":"STACK & SEAL",
+  T().intro+"<br><br>"+T().how,T().start,()=>newNight(1,0)); }
+
+// ===== rendering =====
+function resize(){const r=cv.parentElement.getBoundingClientRect();
+  const dpr=Math.min(devicePixelRatio||1,2);
+  cv.width=r.width*dpr;cv.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  cv._w=r.width;cv._h=r.height;}
+addEventListener("resize",resize);
+function draw(now){ requestAnimationFrame(draw);
+  const W=cv._w||0,H=cv._h||0; if(!W)return;
+  ctx.fillStyle="#0E0B16";ctx.fillRect(0,0,W,H);
+  if(!S){drawBackdrop(W,H,now);return;}
+  const cell=Math.min(W,H)/Math.max(S.cols,S.rows)*1.0;
+  const ox=(W-cell*S.cols)/2,oy=(H-cell*S.rows)/2;
+  // smooth render positions
+  S.rx+=(S.px-S.rx)*.22;S.ry+=(S.py-S.ry)*.22;
+  S.grx+=(S.gx-S.grx)*.10;S.gry+=(S.gy-S.gry)*.10;
+  if(S.playing){const dt=Math.min(50,now-(draw._p||now));S.time+=dt;S.ghostT+=dt;
+    if(S.ghostT>S.ghostEvery){S.ghostT=0;ghostStep();}
+    if((S.time/500|0)!==draw._sec){draw._sec=S.time/500|0;hTime.textContent=fmtTime(S.time);}}
+  draw._p=now;
+  // floor tiles (explored brighter)
+  for(let y=0;y<S.rows;y++)for(let x=0;x<S.cols;x++){
+    const ex=S.explored.has(x+","+y);
+    ctx.fillStyle=ex?((x+y)%2?"#221d38":"#1e1932"):"#151126";
+    ctx.fillRect(ox+x*cell,oy+y*cell,cell,cell); }
+  // exit gate 牌坊
+  const exx=ox+(S.exit.x+.5)*cell,exy=oy+(S.exit.y+.5)*cell,open=S.got>=S.need;
+  ctx.save();ctx.translate(exx,exy);
+  ctx.shadowColor=open?"#7FE3A1":"#C8322B";ctx.shadowBlur=18;
+  ctx.fillStyle=open?"#7FE3A1":"#C8322B";
+  ctx.fillRect(-cell*.38,-cell*.42,cell*.1,cell*.84);ctx.fillRect(cell*.28,-cell*.42,cell*.1,cell*.84);
+  ctx.fillRect(-cell*.46,-cell*.46,cell*.92,cell*.13);ctx.fillRect(-cell*.38,-cell*.2,cell*.76,cell*.09);
+  ctx.shadowBlur=0;ctx.font=`bold ${cell*.34}px serif`;ctx.textAlign="center";
+  ctx.fillStyle="#F3E9D2";ctx.fillText(open?"开":"封",0,cell*.34);ctx.restore();
+  // talismans
+  for(const t of S.tals){ if(t.taken)continue;
+    const tx=ox+(t.x+.5)*cell,ty=oy+(t.y+.5)*cell+Math.sin(now/300+t.x)*cell*.05;
+    ctx.save();ctx.translate(tx,ty);ctx.rotate(Math.sin(now/500+t.y)*.15);
+    ctx.shadowColor="#ff6b5e";ctx.shadowBlur=14;
+    ctx.fillStyle="#F2C14E";ctx.fillRect(-cell*.17,-cell*.3,cell*.34,cell*.6);
+    ctx.shadowBlur=0;ctx.fillStyle="#C8322B";ctx.font=`bold ${cell*.3}px serif`;ctx.textAlign="center";
+    ctx.fillText("符",0,cell*.11);ctx.restore(); }
+  // walls — ink-dark blocks with cinnabar edge
+  ctx.lineCap="round";
+  for(let y=0;y<S.rows;y++)for(let x=0;x<S.cols;x++){const c=S.cells[y][x];
+    const X=ox+x*cell,Y=oy+y*cell;
+    ctx.strokeStyle="#3d3560";ctx.lineWidth=Math.max(3,cell*.14);
+    ctx.beginPath();
+    if(c.w[0]){ctx.moveTo(X,Y);ctx.lineTo(X+cell,Y);}
+    if(c.w[3]){ctx.moveTo(X,Y);ctx.lineTo(X,Y+cell);}
+    if(y===S.rows-1&&c.w[2]){ctx.moveTo(X,Y+cell);ctx.lineTo(X+cell,Y+cell);}
+    if(x===S.cols-1&&c.w[1]){ctx.moveTo(X+cell,Y);ctx.lineTo(X+cell,Y+cell);}
+    ctx.stroke(); }
+  // ghost 游魂
+  const gx=ox+(S.grx+.5)*cell,gy=oy+(S.gry+.5)*cell+Math.sin(now/240)*cell*.06;
+  ctx.save();ctx.translate(gx,gy);
+  ctx.shadowColor="#7FE3A1";ctx.shadowBlur=22;
+  ctx.fillStyle="rgba(190,255,215,.92)";
+  ctx.beginPath();ctx.arc(0,-cell*.08,cell*.3,Math.PI,0);
+  ctx.lineTo(cell*.3,cell*.34);
+  for(let i=0;i<4;i++)ctx.lineTo(cell*(.3-.15*(i+.5)),cell*(.34-(i%2?.14:0)));
+  ctx.lineTo(-cell*.3,cell*.34);ctx.closePath();ctx.fill();
+  ctx.shadowBlur=0;ctx.fillStyle="#0E0B16";
+  ctx.beginPath();ctx.arc(-cell*.11,-cell*.12,cell*.055,0,7);ctx.arc(cell*.11,-cell*.12,cell*.055,0,7);ctx.fill();
+  ctx.beginPath();ctx.ellipse(0,cell*.06,cell*.07,cell*.1,0,0,7);ctx.fill();ctx.restore();
+  // player 打更人 with lantern
+  const px=ox+(S.rx+.5)*cell,py=oy+(S.ry+.5)*cell;
+  const blink=S.time<S.invuln&&(now/120|0)%2===0;
+  if(!blink){ ctx.save();ctx.translate(px,py);ctx.scale(S.face,1);
+    ctx.fillStyle="#2b4a6f"; // robe
+    ctx.beginPath();ctx.moveTo(-cell*.2,cell*.4);ctx.lineTo(-cell*.12,-cell*.12);
+    ctx.lineTo(cell*.12,-cell*.12);ctx.lineTo(cell*.2,cell*.4);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#F2C99B";ctx.beginPath();ctx.arc(0,-cell*.24,cell*.15,0,7);ctx.fill(); // face
+    ctx.fillStyle="#141222";ctx.fillRect(-cell*.19,-cell*.42,cell*.38,cell*.09); // hat brim
+    ctx.fillRect(-cell*.11,-cell*.56,cell*.22,cell*.16);
+    // lantern on a stick
+    const lx=cell*.34,ly=cell*.02+Math.sin(now/260)*cell*.03;
+    ctx.strokeStyle="#8a6a3b";ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(cell*.1,-cell*.05);ctx.lineTo(lx,ly-cell*.2);ctx.stroke();
+    ctx.shadowColor="#F2A03D";ctx.shadowBlur=26;
+    ctx.fillStyle="#F2A03D";ctx.beginPath();ctx.ellipse(lx,ly,cell*.15,cell*.19,0,0,7);ctx.fill();
+    ctx.shadowBlur=0;ctx.fillStyle="#C8322B";ctx.font=`bold ${cell*.2}px serif`;ctx.textAlign="center";
+    ctx.fillText("夜",lx,ly+cell*.07);ctx.restore(); }
+  // darkness: lantern light radius (the signature look)
+  S.flicker=Math.sin(now/90)*.04+Math.sin(now/37)*.03;
+  const R=cell*(3.4+S.flicker*3);
+  const grad=ctx.createRadialGradient(px,py,R*.25,px,py,R);
+  grad.addColorStop(0,"rgba(8,6,16,0)");grad.addColorStop(.65,"rgba(8,6,16,.45)");
+  grad.addColorStop(1,"rgba(8,6,16,.93)");
+  ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+  // warm glow core
+  const warm=ctx.createRadialGradient(px,py,0,px,py,R*.8);
+  warm.addColorStop(0,"rgba(242,160,61,.20)");warm.addColorStop(1,"rgba(242,160,61,0)");
+  ctx.fillStyle=warm;ctx.fillRect(0,0,W,H);
+  drawMinimap();
+}
+function drawBackdrop(W,H,now){ // title backdrop: blood moon + rooftops
+  const mx=W*.5,my=H*.3,mr=Math.min(W,H)*.16;
+  ctx.save();ctx.shadowColor="#C8322B";ctx.shadowBlur=60;
+  ctx.fillStyle="#C8322B";ctx.beginPath();ctx.arc(mx,my,mr,0,7);ctx.fill();ctx.restore();
+  ctx.fillStyle="#0E0B16";
+  for(let i=0;i<9;i++){const bw=W/7,bh=H*(.12+((i*37)%10)/60),x=i*bw-bw*.4;
+    ctx.fillRect(x,H-bh,bw,bh);
+    ctx.beginPath();ctx.moveTo(x-bw*.08,H-bh);ctx.lineTo(x+bw/2,H-bh-H*.05);
+    ctx.lineTo(x+bw*1.08,H-bh);ctx.closePath();ctx.fill();}
+  ctx.fillStyle="rgba(242,160,61,.9)";
+  for(let i=0;i<26;i++){const x=(i*173)%W,y=H*.72+((i*97)%(H*.24|0));
+    if(Math.sin(now/400+i)>-.2)ctx.fillRect(x,y,4,6);} }
+function drawMinimap(){ if(!S)return;
+  const s=132/Math.max(S.cols,S.rows);
+  mmx.fillStyle="#100d1e";mmx.fillRect(0,0,132,132);
+  for(let y=0;y<S.rows;y++)for(let x=0;x<S.cols;x++){
+    if(!S.explored.has(x+","+y))continue;
+    mmx.fillStyle="#3d3560";mmx.fillRect(x*s,y*s,s,s);
+    mmx.fillStyle="#221d38";mmx.fillRect(x*s+1,y*s+1,s-2,s-2); }
+  for(const t of S.tals)if(!t.taken&&S.explored.has(t.x+","+t.y)){
+    mmx.fillStyle="#F2C14E";mmx.fillRect(t.x*s+s*.25,t.y*s+s*.25,s*.5,s*.5);}
+  if(S.explored.has(S.exit.x+","+S.exit.y)){
+    mmx.fillStyle=S.got>=S.need?"#7FE3A1":"#C8322B";
+    mmx.fillRect(S.exit.x*s,S.exit.y*s,s,s);}
+  mmx.fillStyle="#F2A03D";mmx.beginPath();
+  mmx.arc((S.px+.5)*s,(S.py+.5)*s,Math.max(2.4,s*.42),0,7);mmx.fill();
+  if(S.explored.has(S.gx+","+S.gy)){mmx.fillStyle="#7FE3A1";mmx.beginPath();
+    mmx.arc((S.gx+.5)*s,(S.gy+.5)*s,Math.max(2,s*.34),0,7);mmx.fill();} }
+
+// ===== input =====
+const KEY={ArrowUp:"up",KeyW:"up",ArrowRight:"right",KeyD:"right",
+           ArrowDown:"down",KeyS:"down",ArrowLeft:"left",KeyA:"left"};
+addEventListener("keydown",e=>{const d=KEY[e.code];if(d){e.preventDefault();tryMove(d);}});
+let touchStart=null;
+cv.addEventListener("touchstart",e=>{touchStart=[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
+cv.addEventListener("touchend",e=>{ if(!touchStart)return;
+  const dx=e.changedTouches[0].clientX-touchStart[0],dy=e.changedTouches[0].clientY-touchStart[1];
+  if(Math.max(Math.abs(dx),Math.abs(dy))>24)
+    tryMove(Math.abs(dx)>Math.abs(dy)?(dx>0?"right":"left"):(dy>0?"down":"up"));
+  touchStart=null;});
+document.querySelectorAll("#dpad button").forEach(b=>{
+  b.addEventListener("click",()=>tryMove(b.dataset.dir));});
+document.getElementById("langBtn").onclick=e=>{ lang=lang==="zh"?"en":"zh";
+  e.target.textContent=lang==="zh"?"EN":"中文";
+  document.getElementById("title").textContent=T().title;
+  document.getElementById("subtitle").textContent=T().sub;
+  document.getElementById("mapCap").textContent=T().map;
+  if(!S||ov.style.display!=="none")showTitle(); };
+document.getElementById("soundBtn").onclick=e=>{soundOn=!soundOn;
+  e.target.textContent=soundOn?"🔊":"🔇";};
+resize();showTitle();requestAnimationFrame(draw);
+</script>
+</body>
+</html>
