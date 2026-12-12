@@ -21,6 +21,9 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const entryTitle = 'Stack & Seal: Maze Night Watch';
+console.log(`Packing ${entryTitle}: a lantern-lit folk-horror maze patrol.`);
+console.log('Collect every talisman, then reach the marked paifang gate.');
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
